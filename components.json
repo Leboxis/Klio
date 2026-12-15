@@ -1,0 +1,28 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": false,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "global.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "aliases": {
+    "components": "@/components",
+    "utils": "@/components/swipeui/lib/cn",
+    "ui": "@/components/swipeui/ui",
+    "lib": "@/components/swipeui/lib",
+    "hooks": "@/components/swipeui/hooks"
+  },
+  "registries": {
+    "@swipeui": "https://swipeui.app/r/{name}.json",
+    "@swipeui-pro": {
+      "url": "https://swipeui.app/api/r/pro/{name}",
+      "headers": {
+        "Authorization": "Bearer ${SWIPEUI_LICENSE_KEY}"
+      }
+    }
+  }
+}

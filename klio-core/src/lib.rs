@@ -3,6 +3,7 @@ pub mod cache;
 pub mod error;
 pub mod models;
 pub mod proxy;
+pub mod rpc;
 pub mod thumbs;
 pub mod transfers;
 
@@ -171,15 +172,32 @@ impl KlioEngine {
         self.transfers.clear_finished();
     }
 
+    pub fn invoke_sync_json(
+        &self,
+        method: String,
+        params_json: String,
+    ) -> Result<String, KlioError> {
+        self.dispatch_sync_json(&method, &params_json)
+    }
+
+    pub async fn invoke_async_json(
+        &self,
+        method: String,
+        params_json: String,
+    ) -> Result<String, KlioError> {
+        self.dispatch_async_json(&method, &params_json).await
+    }
+
     // --- Media Proxy ---
 
     pub async fn ensure_media_proxy(&self) -> Result<u16, KlioError> {
         let client = self.client.clone();
+        let thumbs = self.thumbs.clone();
         let rt = self.rt;
         let proxy = self
             .proxy
             .get_or_try_init(|| async move {
-                rt.spawn(async move { MediaProxy::start(client).await.map(Arc::new) })
+                rt.spawn(async move { MediaProxy::start(client, thumbs).await.map(Arc::new) })
                     .await
                     .map_err(|e| KlioError::Io {
                         message: e.to_string(),

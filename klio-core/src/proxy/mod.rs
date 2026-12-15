@@ -1,6 +1,7 @@
 use crate::api::client::KDriveClient;
 use crate::error::KlioError;
-use crate::models::VideoMeta;
+use crate::models::{ThumbQualityMode, VideoMeta};
+use crate::thumbs::ThumbCache;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
@@ -16,6 +17,7 @@ use tokio::net::TcpListener;
 #[derive(Clone)]
 struct ProxyState {
     client: Arc<KDriveClient>,
+    thumbs: Arc<ThumbCache>,
     nonce: String,
 }
 
@@ -29,6 +31,14 @@ struct MediaQuery {
     quality: Option<u32>,
 }
 
+#[derive(Deserialize)]
+struct ThumbQuery {
+    nonce: Option<String>,
+    is_image: Option<u8>,
+    is_trashed: Option<u8>,
+    mode: Option<String>,
+}
+
 pub struct MediaProxy {
     port: u16,
     nonce: String,
@@ -36,7 +46,10 @@ pub struct MediaProxy {
 }
 
 impl MediaProxy {
-    pub async fn start(client: Arc<KDriveClient>) -> Result<Self, KlioError> {
+    pub async fn start(
+        client: Arc<KDriveClient>,
+        thumbs: Arc<ThumbCache>,
+    ) -> Result<Self, KlioError> {
         let mut bytes = [0u8; 16];
         rand::rng().fill(&mut bytes);
         let nonce: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
@@ -46,10 +59,12 @@ impl MediaProxy {
 
         let state = ProxyState {
             client,
+            thumbs,
             nonce: nonce.clone(),
         };
         let app = Router::new()
             .route("/media/{file_id}", get(handle_media).head(handle_media))
+            .route("/thumb/{file_id}", get(handle_thumb))
             .with_state(state.clone());
 
         tokio::spawn(async move {
@@ -61,6 +76,10 @@ impl MediaProxy {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    pub fn nonce(&self) -> &str {
+        &self.nonce
     }
 
     pub fn url_for_file(&self, file_id: u64, mode: &str) -> String {
@@ -177,6 +196,47 @@ fn sanitize_media_content_type(raw: Option<&HeaderValue>) -> (String, bool) {
         || mime.starts_with("image/")
         || mime == "application/pdf");
     (ct.to_string(), needs_sandbox)
+}
+
+async fn handle_thumb(
+    State(state): State<ProxyState>,
+    Path(file_id): Path<u64>,
+    Query(query): Query<ThumbQuery>,
+) -> Response {
+    if !query
+        .nonce
+        .as_deref()
+        .is_some_and(|n| constant_time_eq(n, state.nonce.as_str()))
+    {
+        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    let is_image = query.is_image.unwrap_or(1) != 0;
+    let is_trashed = query.is_trashed.unwrap_or(0) != 0;
+    let mode = match query.mode.as_deref() {
+        Some("ultra") => ThumbQualityMode::MaxPreviewUltra,
+        Some("api400") => ThumbQualityMode::StandardApi400,
+        _ => ThumbQualityMode::MaxPreviewRetina,
+    };
+
+    match state
+        .thumbs
+        .get_or_fetch(file_id, is_image, is_trashed, mode)
+        .await
+    {
+        Ok(payload) => {
+            let mut resp = Response::builder()
+                .status(StatusCode::OK)
+                .header("Cache-Control", "private, max-age=3600");
+            if let Ok(ct) = HeaderValue::from_str(&payload.content_type) {
+                resp = resp.header("Content-Type", ct);
+            }
+            resp.body(Body::from(payload.bytes))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        Err(KlioError::AuthRequired) => (StatusCode::UNAUTHORIZED, "Unauthorized").into_response(),
+        Err(KlioError::ThumbnailUnavailable) => (StatusCode::NOT_FOUND, "Not found").into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
+    }
 }
 
 async fn handle_media(

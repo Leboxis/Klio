@@ -147,9 +147,15 @@ async fn test_proxy_nonce_and_range_streaming() {
         .mount(&server)
         .await;
 
+    let tmp = tempfile::tempdir().unwrap();
     let client =
         Arc::new(KDriveClient::new(server.uri(), 871043, Some("secret-tok".into())).unwrap());
-    let proxy = MediaProxy::start(client).await.unwrap();
+    let thumbs = Arc::new(klio_core::thumbs::ThumbCache::new(
+        tmp.path().join("thumbs"),
+        64 * 1024 * 1024,
+        client.clone(),
+    ));
+    let proxy = MediaProxy::start(client, thumbs).await.unwrap();
 
     let bad = reqwest::get(format!(
         "http://127.0.0.1:{}/media/77?nonce=invalid",

@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "Klio",
+    "slug": "klio",
+    "version": "0.2.0",
+    "scheme": "klio",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#18181A"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.leboxis.klio",
+      "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true,
+        "UIFileSharingEnabled": true,
+        "LSSupportsOpeningDocumentsInPlace": true,
+        "NSFaceIDUsageDescription": "Verrouiller et déverrouiller Klio avec Face ID.",
+        "NSPhotoLibraryAddUsageDescription": "Enregistrer les photos et vidéos téléchargées depuis kDrive.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      }
+    },
+    "android": {
+      "package": "com.leboxis.klio",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#18181A"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-local-authentication",
+      "expo-video",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "16.4"
+          }
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

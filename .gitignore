@@ -10,3 +10,22 @@ Vendor/
 DerivedData/
 __pycache__/
 *.pyc
+
+# React Native / Expo
+node_modules/
+.expo/
+ios/
+android/
+web-build/
+.env.local
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+modules/klio-core/ios/Vendor/
+modules/klio-core/ios/Generated/
+
+# Local env files, including the SwipeUI licence key
+.env*.local

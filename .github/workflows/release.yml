@@ -21,11 +21,21 @@ concurrency:
 
 jobs:
   verify-core:
-    name: Verify Rust Core & SideStore Scripts
+    name: Verify Rust Core, TypeScript & SideStore Scripts
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Node dependencies & typecheck
+        run: |
+          npm ci
+          npm run typecheck
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -40,18 +50,26 @@ jobs:
           cargo test --manifest-path klio-core/Cargo.toml
           cargo clippy --manifest-path klio-core/Cargo.toml --all-targets -- -D warnings
 
-      - name: Verify SideStore source & Swift-UniFFI contract
+      - name: Verify SideStore source & RPC contract
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
   build-ipa:
-    name: Build iOS 27 IPA & Update SideStore source.json
+    name: Build React Native iOS IPA & Update SideStore source.json
     needs: [verify-core]
-    runs-on: xcode-27
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
 
       - name: Inspect Xcode toolchain
         run: |
@@ -68,32 +86,25 @@ jobs:
           workspaces: klio-core
           key: klio-ios-core
 
-      - name: Cache Homebrew downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Caches/Homebrew
-          key: brew-xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
-          restore-keys: |
-            brew-xcodegen-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Install XcodeGen
-        run: which xcodegen || brew install xcodegen
-
       - name: Generate icon & build Rust XCFramework
         run: |
           python3 scripts/make_icon.py
           chmod +x scripts/build_rust_ios.sh
           bash scripts/build_rust_ios.sh
 
-      - name: Generate Xcode project & build unsigned Release .app
+      - name: Expo prebuild & CocoaPods install
+        run: |
+          npx expo prebuild --platform ios --clean --no-install
+          cd ios && pod install --repo-update
+
+      - name: Build unsigned Release .app
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -o pipefail
-          VERSION="0.1.${BUILD_NUMBER}"
-          xcodegen generate
+          VERSION="0.2.${BUILD_NUMBER}"
           xcodebuild \
-            -project Klio.xcodeproj \
+            -workspace ios/Klio.xcworkspace \
             -scheme Klio \
             -configuration Release \
             -sdk iphoneos \
@@ -111,7 +122,7 @@ jobs:
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          VERSION="0.1.${BUILD_NUMBER}"
+          VERSION="0.2.${BUILD_NUMBER}"
           APP_PATH="build/Build/Products/Release-iphoneos/Klio.app"
           test -d "$APP_PATH"
           rm -rf dist
@@ -133,7 +144,7 @@ jobs:
             --build "${{ steps.ipa.outputs.build }}" \
             --ipa "dist/${{ steps.ipa.outputs.ipa_name }}" \
             --description "$COMMIT_MSG" \
-            --min-os "27.0" \
+            --min-os "16.4" \
             --output source.json
 
       - name: Upload IPA & source.json artifact

@@ -1,19 +1,20 @@
 # Klio
 
-Client personnel Infomaniak kDrive 120 Hz pour iOS 27 — cœur Rust (`klio-core`) + interface native SwiftUI.
+Client personnel Infomaniak kDrive 120 Hz — cœur Rust (`klio-core`) + interface **React Native (Expo SDK 58)** & **SwipeUI** (`lucide-react-native`, Uniwind, Reanimated, FlashList).
 
 ## Architecture
 
-- **`klio-core/`** : Cœur Rust compilé en bibliothèque statique iOS (`KlioCoreFFI.xcframework` via UniFFI) :
-  - Client HTTP/2 Infomaniak kDrive v2 & v3 complet (navigation, recherche multi-cibles et croisement de tags `ET`/`OU`, mutations avec annulation `POST /cancel`, partages/liens publics/boîtes de dépôt, commentaires, versions, statistiques, administration, corbeille, réveil automatique sur `503`).
+- **`klio-core/`** : Cœur Rust compilé en bibliothèque statique iOS (`KlioCoreFFI.xcframework` via UniFFI) et exposé via un pont JSON-RPC + proxy HTTP localhost :
+  - Client HTTP/2 Infomaniak kDrive v2 & v3 complet (navigation, recherche multi-cibles et croisement de tags `ET`/`OU`, mutations avec annulation `POST /cancel`, liens publics, commentaires, versions, statistiques, administration, corbeille, réveil automatique sur `503`).
   - Cache persistant `redb` (Stale-While-Revalidate instantané au lancement).
-  - Cache de miniatures 2 niveaux (RAM LRU + disque) sans recompression, exploitant `/preview` haute résolution pour les photos et `400×400` max API pour les vidéos.
-  - Proxy HTTP `127.0.0.1` avec gestion `206 Partial Content` (Range) et parseur MP4/MOV `moov` natif pour la durée et la résolution.
-  - Gestionnaire de transferts chunkés et streaming direct.
-- **`Klio/`** : Frontend SwiftUI iOS 27 ProMotion 120 Hz :
-  - Barre d'onglets **Accueil**, **Favoris**, **Tags**, **Réglages**.
-  - Modes Grille (2/3/4 colonnes) et Liste avec préchargement anticipé et décodage `ImageIO` hors thread principal.
-  - Visionneuse plein écran virtualisée (`LazyHStack`) avec zoom photo `1×–6×`, GIF animés et lecteur vidéo `AVPlayerLayer` + PiP + AirPlay.
+  - Cache de miniatures 2 niveaux (RAM LRU + disque) servi sur `/thumb/{file_id}` pour un affichage direct `expo-image` sans sérialisation base64.
+  - Proxy HTTP `127.0.0.1` avec gestion `206 Partial Content` (Range) et parseur MP4/MOV `moov` natif.
+- **`modules/klio-core/`** : Module natif Expo local (`KlioCoreModule`) reliant `KlioCoreFFI.xcframework` à React Native (zéro SwiftUI).
+- **`app/` & `src/` & `components/swipeui/`** : Interface React Native + Expo Router + SwipeUI (thème Cupertino calibré neutre clair/sombre + bleu cobalt kDrive) :
+  - Barre d'onglets flottante translucide **Accueil**, **Favoris**, **Tags**, **Réglages**.
+  - Modes Grille (`2×` / `3×` / `4×`) et Liste virtualisés via `FlashList`, sélection multiple, recherche instantanée, et barre d'annulation (Undo).
+  - Visionneuse plein écran swipeable (zoom photo, GIF animés, lecteur `expo-video` avec PiP et streaming 206 Range).
+  - Inspecteur de fichier complet (liens publics, tags, versions, commentaires, détails techniques), gestionnaire de transferts, corbeille et statistiques stockage (`UsageMeter` & `MetricCard`).
 
 ## SideStore
 
@@ -23,8 +24,11 @@ Ajoutez la source suivante dans SideStore (actualisée automatiquement à chaque
 https://raw.githubusercontent.com/Leboxis/Klio/main/source.json
 ```
 
-## Configuration au premier lancement
+## Développement local
 
-1. Ouvrez **Klio** sur iPhone.
-2. Le numéro de Drive **`871043`** est pré-rempli (modifiable dans **Réglages**).
-3. Collez votre jeton d'API Infomaniak kDrive (stocké dans le Trousseau iOS).
+```bash
+npm install
+npm run typecheck
+cargo test --manifest-path klio-core/Cargo.toml
+python3 -m unittest discover -s scripts -p 'test_*.py'
+```

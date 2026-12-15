@@ -3,14 +3,15 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CORE_DIR="$ROOT_DIR/klio-core"
-GEN_DIR="$ROOT_DIR/Klio/Generated"
+MODULE_IOS_DIR="$ROOT_DIR/modules/klio-core/ios"
+GEN_DIR="$MODULE_IOS_DIR/Generated"
 BUILD_DIR="$ROOT_DIR/build/uniffi"
 HDR_DIR="$ROOT_DIR/build/xcf-headers"
-OUT_XCF="$ROOT_DIR/Vendor/KlioCoreFFI.xcframework"
+OUT_XCF="$MODULE_IOS_DIR/Vendor/KlioCoreFFI.xcframework"
 
 WITH_SIM="${1:-}"
 
-export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-27.0}"
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-16.4}"
 
 echo "Building klio-core for aarch64-apple-ios (iOS $IPHONEOS_DEPLOYMENT_TARGET)..."
 cargo build --manifest-path "$CORE_DIR/Cargo.toml" --release --lib --target aarch64-apple-ios
@@ -38,7 +39,6 @@ echo "Generating UniFFI Swift bindings from $IOS_LIB..."
 )
 
 cp "$BUILD_DIR/klio_core.swift" "$GEN_DIR/klio_core.swift"
-# Ensure Xcode never sees stray header/modulemap files inside Klio/Generated
 rm -f "$GEN_DIR/klio_coreFFI.h" "$GEN_DIR/klio_coreFFI.modulemap"
 
 cp "$BUILD_DIR/klio_coreFFI.h" "$HDR_DIR/klio_coreFFI.h"

@@ -140,11 +140,10 @@ def write_asset_catalog(root: pathlib.Path) -> None:
 
 def main() -> None:
     root = pathlib.Path(__file__).resolve().parent.parent
-    write_asset_catalog(root)
     render_icon(
         [
             root / "icon.png",
-            root / "Klio" / "Assets.xcassets" / "AppIcon.appiconset" / "icon-1024.png",
+            root / "assets" / "icon.png",
         ]
     )
 
