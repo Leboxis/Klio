@@ -1,0 +1,144 @@
+workflows:
+  ios-sidestore-ipa:
+    name: Klio iOS IPA (SideStore / LiveContainer)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      node: 22
+      xcode: latest
+      cocoapods: default
+      vars:
+        RCT_USE_RN_DEP: "1"
+        RCT_USE_PREBUILT_RNCORE: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.4"
+        CARGO_TERM_COLOR: "always"
+    cache:
+      cache_paths:
+        - $HOME/.cargo/registry
+        - $HOME/.cargo/git
+        - $CM_BUILD_DIR/klio-core/target
+        - $CM_BUILD_DIR/modules/klio-core/ios/Vendor/KlioCoreFFI.xcframework
+        - $CM_BUILD_DIR/modules/klio-core/ios/Generated/klio_core.swift
+        - $CM_BUILD_DIR/modules/klio-core/ios/.rust-hash
+        - $HOME/Library/Caches/CocoaPods
+        - $HOME/.npm
+    scripts:
+      - name: Install Node dependencies, typecheck & generate app icon
+        script: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          python3 scripts/make_icon.py
+
+      - name: Build Rust klio-core XCFramework (cached)
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+
+          CURRENT_HASH=$(find klio-core/src klio-core/Cargo.toml klio-core/Cargo.lock scripts/build_rust_ios.sh -type f | sort | xargs shasum -a 256 | shasum -a 256 | awk '{print $1}')
+          HASH_FILE="modules/klio-core/ios/.rust-hash"
+
+          if [ -d "modules/klio-core/ios/Vendor/KlioCoreFFI.xcframework" ] \
+             && [ -f "modules/klio-core/ios/Generated/klio_core.swift" ] \
+             && [ -f "$HASH_FILE" ] \
+             && [ "$(cat "$HASH_FILE")" = "$CURRENT_HASH" ]; then
+            echo "Rust XCFramework cache hit ($CURRENT_HASH) — skipping cargo build"
+            exit 0
+          fi
+
+          if ! command -v rustup >/dev/null 2>&1; then
+            echo "Installing rustup..."
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+
+          rustup target add aarch64-apple-ios
+          chmod +x scripts/build_rust_ios.sh
+          bash scripts/build_rust_ios.sh
+          echo "$CURRENT_HASH" > "$HASH_FILE"
+
+      - name: Expo prebuild & CocoaPods install
+        script: |
+          set -euo pipefail
+          npx expo prebuild --platform ios --clean --no-install
+          cd ios
+          pod install
+          grep -q "KlioCore" Podfile.lock || { echo "ERROR: KlioCore pod missing from ios/Podfile.lock"; exit 1; }
+
+      - name: Build unsigned Release .app & package .ipa
+        script: |
+          set -euo pipefail
+          BUILD_NUMBER="${PROJECT_BUILD_NUMBER:-1}"
+          VERSION="0.2.${BUILD_NUMBER}"
+
+          xcodebuild \
+            -workspace ios/Klio.xcworkspace \
+            -scheme Klio \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            MARKETING_VERSION="${VERSION}" \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            build
+
+          APP_PATH="build/Build/Products/Release-iphoneos/Klio.app"
+          test -d "$APP_PATH"
+          rm -rf dist
+          mkdir -p dist/Payload
+          cp -R "$APP_PATH" dist/Payload/
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" dist/Payload/Klio.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" dist/Payload/Klio.app/Info.plist
+
+          IPA_NAME="Klio-${VERSION}.ipa"
+          (cd dist && zip -qry "$IPA_NAME" Payload)
+          ls -lh "dist/$IPA_NAME"
+
+      - name: Publish GitHub Release & SideStore source.json (optional if GH_TOKEN is set)
+        script: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "GH_TOKEN not set — skipping GitHub Release publish. Download the .ipa from Codemagic Artifacts."
+            exit 0
+          fi
+
+          BUILD_NUMBER="${PROJECT_BUILD_NUMBER:-1}"
+          VERSION="0.2.${BUILD_NUMBER}"
+          TAG="v${VERSION}"
+          IPA_NAME="Klio-${VERSION}.ipa"
+          IPA_PATH="dist/${IPA_NAME}"
+          REPO="Leboxis/Klio"
+          DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${TAG}/${IPA_NAME}"
+
+          python3 scripts/update_source.py \
+            --source source.json \
+            --ipa "${IPA_PATH}" \
+            --version "${VERSION}" \
+            --build "${BUILD_NUMBER}" \
+            --download-url "${DOWNLOAD_URL}" \
+            --notes "Klio v${VERSION} (Codemagic M2) — React Native + SwipeUI + klio-core Rust."
+
+          if ! command -v gh >/dev/null 2>&1; then
+            brew install gh
+          fi
+
+          gh release create "${TAG}" "${IPA_PATH}" \
+            --repo "${REPO}" \
+            --title "Klio ${TAG}" \
+            --notes "Klio ${TAG} (unsigned IPA for SideStore / LiveContainer, built on Codemagic M2)." \
+            --latest || gh release upload "${TAG}" "${IPA_PATH}" --repo "${REPO}" --clobber
+
+          git config user.name "codemagic-bot"
+          git config user.email "codemagic-bot@users.noreply.github.com"
+          git add source.json
+          git commit -m "chore(release): update SideStore source.json for ${TAG} [skip ci]" || true
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:main"
+
+    artifacts:
+      - dist/*.ipa
+      - source.json
