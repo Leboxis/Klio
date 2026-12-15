@@ -1,0 +1,35 @@
+{
+  "name": "Klio",
+  "identifier": "com.leboxis.klio.source",
+  "subtitle": "Client Infomaniak kDrive 120Hz (Rust + SwiftUI)",
+  "description": "Client personnel Infomaniak kDrive ultra-fluide 120Hz : cœur Rust (cache SWR, miniatures pleine résolution API, proxy Range) et interface SwiftUI iOS 27.",
+  "website": "https://github.com/Leboxis/Klio",
+  "sourceURL": "https://raw.githubusercontent.com/Leboxis/Klio/main/source.json",
+  "iconURL": "https://raw.githubusercontent.com/Leboxis/Klio/main/icon.png",
+  "tintColor": "#389BFF",
+  "featuredApps": [
+    "com.leboxis.klio"
+  ],
+  "apps": [
+    {
+      "name": "Klio",
+      "bundleIdentifier": "com.leboxis.klio",
+      "developerName": "Leboxis",
+      "subtitle": "kDrive 120Hz & visionneuse fluide",
+      "localizedDescription": "Client Infomaniak kDrive natif iOS 27 propulsé par Rust et SwiftUI : navigation ProMotion 120Hz sur de grands dossiers, mode grille/liste haute résolution, lecteur vidéo Range et gestion complète des tags et partages.",
+      "iconURL": "https://raw.githubusercontent.com/Leboxis/Klio/main/icon.png",
+      "tintColor": "#389BFF",
+      "category": "utilities",
+      "screenshots": [],
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSPhotoLibraryAddUsageDescription": "Enregistrer des photos et vidéos depuis kDrive.",
+          "NSFaceIDUsageDescription": "Protéger l'accès à votre kDrive avec Face ID."
+        }
+      }
+    }
+  ],
+  "news": []
+}

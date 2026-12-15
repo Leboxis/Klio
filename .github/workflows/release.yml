@@ -1,0 +1,175 @@
+name: Build & Publish Klio IPA (SideStore)
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'source.json'
+      - 'README.md'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: klio-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-core:
+    name: Verify Rust Core & SideStore Scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: klio-core
+
+      - name: Run klio-core tests & clippy
+        run: |
+          cargo test --manifest-path klio-core/Cargo.toml
+          cargo clippy --manifest-path klio-core/Cargo.toml --all-targets -- -D warnings
+
+      - name: Verify SideStore source & Swift-UniFFI contract
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+  build-ipa:
+    name: Build iOS 27 IPA & Update SideStore source.json
+    needs: [verify-core]
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Inspect Xcode toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Setup Rust iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: klio-core
+          key: klio-ios-core
+
+      - name: Cache Homebrew downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-xcodegen-${{ runner.os }}-${{ runner.arch }}-v1
+          restore-keys: |
+            brew-xcodegen-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install XcodeGen
+        run: which xcodegen || brew install xcodegen
+
+      - name: Generate icon & build Rust XCFramework
+        run: |
+          python3 scripts/make_icon.py
+          chmod +x scripts/build_rust_ios.sh
+          bash scripts/build_rust_ios.sh
+
+      - name: Generate Xcode project & build unsigned Release .app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          VERSION="0.1.${BUILD_NUMBER}"
+          xcodegen generate
+          xcodebuild \
+            -project Klio.xcodeproj \
+            -scheme Klio \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            MARKETING_VERSION="${VERSION}" \
+            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package .ipa
+        id: ipa
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          VERSION="0.1.${BUILD_NUMBER}"
+          APP_PATH="build/Build/Products/Release-iphoneos/Klio.app"
+          test -d "$APP_PATH"
+          rm -rf dist
+          mkdir -p dist/Payload
+          cp -R "$APP_PATH" dist/Payload/
+          IPA_NAME="Klio-${VERSION}.ipa"
+          (cd dist && zip -qry "$IPA_NAME" Payload)
+          ls -lh "dist/$IPA_NAME"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Update SideStore source.json
+        run: |
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          python3 scripts/update_source.py \
+            --repo "${{ github.repository }}" \
+            --version "${{ steps.ipa.outputs.version }}" \
+            --build "${{ steps.ipa.outputs.build }}" \
+            --ipa "dist/${{ steps.ipa.outputs.ipa_name }}" \
+            --description "$COMMIT_MSG" \
+            --min-os "27.0" \
+            --output source.json
+
+      - name: Upload IPA & source.json artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Klio-IPA-${{ steps.ipa.outputs.version }}
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 1 }}
+          path: |
+            dist/${{ steps.ipa.outputs.ipa_name }}
+            source.json
+            icon.png
+
+      - name: Create GitHub Release & push source.json on main
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REMOTE_HEAD=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$REMOTE_HEAD" != "$GITHUB_SHA" ]; then
+            echo "Main advanced while building; skipping publication to avoid stale source.json."
+            exit 0
+          fi
+
+          TAG="v${{ steps.ipa.outputs.version }}"
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          gh release create "$TAG" \
+            "dist/${{ steps.ipa.outputs.ipa_name }}" \
+            "source.json" \
+            "icon.png" \
+            --target "$GITHUB_SHA" \
+            --title "Klio $TAG" \
+            --notes "$COMMIT_MSG"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source.json
+          git commit -m "chore(release): update SideStore source.json for ${TAG} [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

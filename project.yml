@@ -1,0 +1,69 @@
+name: Klio
+options:
+  bundleIdPrefix: com.leboxis
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "27.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    INFOPLIST_KEY_CFBundleDisplayName: Klio
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    INFOPLIST_KEY_UISupportedInterfaceOrientations: >-
+      UIInterfaceOrientationPortrait
+      UIInterfaceOrientationLandscapeLeft
+      UIInterfaceOrientationLandscapeRight
+    INFOPLIST_KEY_UIFileSharingEnabled: YES
+    INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+
+targets:
+  Klio:
+    type: application
+    platform: iOS
+    sources:
+      - path: Klio
+        excludes:
+          - "**/*.h"
+          - "**/*.modulemap"
+    dependencies:
+      - framework: Vendor/KlioCoreFFI.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: AVFoundation.framework
+      - sdk: AVKit.framework
+      - sdk: PDFKit.framework
+      - sdk: LocalAuthentication.framework
+    info:
+      path: Klio/Info.plist
+      properties:
+        CADisableMinimumFrameDurationOnPhone: true
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UIBackgroundModes:
+          - audio
+        NSFaceIDUsageDescription: "Verrouiller et déverrouiller Klio avec Face ID."
+        NSPhotoLibraryAddUsageDescription: "Enregistrer les photos et vidéos téléchargées depuis kDrive."
+        UIStatusBarStyle: UIStatusBarStyleDefault
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.leboxis.klio
+        GENERATE_INFOPLIST_FILE: YES
+        DEAD_CODE_STRIPPING: YES
+
+schemes:
+  Klio:
+    build:
+      targets:
+        Klio: all
+    archive:
+      config: Release

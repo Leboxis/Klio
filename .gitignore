@@ -1,0 +1,12 @@
+# Build artifacts & caches
+klio-core/target/
+build/
+dist/
+Vendor/
+*.xcodeproj/
+*.xcworkspace/
+*.ipa
+.DS_Store
+DerivedData/
+__pycache__/
+*.pyc
