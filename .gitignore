@@ -14,8 +14,8 @@ __pycache__/
 # React Native / Expo
 node_modules/
 .expo/
-ios/
-android/
+/ios/
+/android/
 web-build/
 .env.local
 *.jks
