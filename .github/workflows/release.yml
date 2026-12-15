@@ -56,7 +56,7 @@ jobs:
   build-ipa:
     name: Build React Native iOS IPA & Update SideStore source.json
     needs: [verify-core]
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
