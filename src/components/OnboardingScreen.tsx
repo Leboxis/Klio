@@ -19,6 +19,7 @@ import { PasswordField } from '@/components/swipeui/ui/password-field';
 import { TextField } from '@/components/swipeui/ui/text-field';
 import { FxErrorBoundary } from '@/src/components/SafeFx';
 import { friendlyErrorMessage } from '@/src/core/format';
+import { klioEngine } from '@/src/core/klioEngine';
 import { useKlioStore } from '@/src/store/klioStore';
 import { useKlioColors } from '@/src/theme/colors';
 
@@ -50,6 +51,12 @@ export function OnboardingScreen({ onComplete, isModal = false }: OnboardingScre
     const cleanedToken = tokenText.trim();
     if (!cleanedToken) {
       setError('Veuillez coller votre jeton API personnel Infomaniak kDrive.');
+      return;
+    }
+    if (!klioEngine.isNativeAvailable) {
+      setError(
+        'Cette version de Klio a été compilée sans le moteur Rust natif, la connexion kDrive est impossible. Installez la dernière version depuis la source SideStore.',
+      );
       return;
     }
     const parsedDrive = Number.parseInt(driveIdText.replace(/\D/g, ''), 10);

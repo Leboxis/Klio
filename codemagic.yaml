@@ -99,6 +99,13 @@ workflows:
           (cd dist && zip -qry "$IPA_NAME" Payload)
           ls -lh "dist/$IPA_NAME"
 
+      - name: Verify IPA version, build & KlioCore engine
+        script: |
+          set -euo pipefail
+          BUILD_NUMBER="${PROJECT_BUILD_NUMBER:-1}"
+          VERSION="0.2.${BUILD_NUMBER}"
+          python3 scripts/verify_ipa.py "dist/Klio-${VERSION}.ipa" --version "$VERSION" --build "$BUILD_NUMBER"
+
       - name: Publish GitHub Release & SideStore source.json (optional if GH_TOKEN is set)
         script: |
           set -euo pipefail
@@ -113,15 +120,15 @@ workflows:
           IPA_NAME="Klio-${VERSION}.ipa"
           IPA_PATH="dist/${IPA_NAME}"
           REPO="Leboxis/Klio"
-          DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${TAG}/${IPA_NAME}"
 
           python3 scripts/update_source.py \
-            --source source.json \
+            --repo "${REPO}" \
             --ipa "${IPA_PATH}" \
             --version "${VERSION}" \
             --build "${BUILD_NUMBER}" \
-            --download-url "${DOWNLOAD_URL}" \
-            --notes "Klio v${VERSION} (Codemagic M2) — React Native + SwipeUI + klio-core Rust."
+            --description "Klio v${VERSION} (Codemagic M2) — React Native + SwipeUI + klio-core Rust." \
+            --min-os "16.4" \
+            --output source.json
 
           if ! command -v gh >/dev/null 2>&1; then
             brew install gh
@@ -137,6 +144,7 @@ workflows:
           git config user.email "codemagic-bot@users.noreply.github.com"
           git add source.json
           git commit -m "chore(release): update SideStore source.json for ${TAG} [skip ci]" || true
+          git pull --rebase origin main
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:main"
 
     artifacts:

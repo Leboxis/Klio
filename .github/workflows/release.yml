@@ -13,11 +13,20 @@ on:
       - 'app.config.js'
       - 'eas.json'
       - 'assets/**'
-      - 'scripts/**'
       - '.github/workflows/release.yml'
   pull_request:
     branches:
       - main
+    paths:
+      - 'klio-core/**'
+      - 'modules/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'app.json'
+      - 'app.config.js'
+      - 'eas.json'
+      - 'assets/**'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
@@ -25,7 +34,7 @@ permissions:
 
 concurrency:
   group: klio-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   verify-core:
@@ -151,15 +160,50 @@ jobs:
           RCT_USE_PREBUILT_RNCORE: "1"
           EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
         run: |
-          if [ "${{ steps.pods-cache.outputs.cache-hit }}" = "true" ] && [ -d "ios/Pods" ]; then
-            echo "Restored cached ios/Pods — running Expo prebuild without wiping Pods"
+          if [ "${{ steps.pods-cache.outputs.cache-hit }}" = "true" ] && [ -d "ios/Pods" ] && [ -f "ios/Podfile.lock" ] && diff -q ios/Podfile.lock ios/Pods/Manifest.lock >/dev/null; then
+            echo "Pods cache exacte — prebuild sans réinstallation des pods"
             npx expo prebuild --platform ios --no-install
-            cd ios && pod install --no-repo-update
           else
             npx expo prebuild --platform ios --clean --no-install
             cd ios && pod install
           fi
           grep -q "KlioCore" Podfile.lock || { echo "ERROR: KlioCore pod missing from ios/Podfile.lock"; exit 1; }
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: klio-ccache-v1-${{ runner.os }}-${{ hashFiles('package-lock.json', 'modules/klio-core/ios/KlioCore.podspec') }}
+          restore-keys: |
+            klio-ccache-v1-${{ runner.os }}-
+
+      - name: Configure ccache
+        run: |
+          set -euo pipefail
+          if ! command -v ccache >/dev/null 2>&1; then
+            brew install ccache
+          fi
+          export CCACHE_DIR="$HOME/.ccache"
+          mkdir -p "$CCACHE_DIR"
+          ccache --max-size=3G
+          ccache --set-config=compression=true
+          CCACHE_BIN="$(command -v ccache)"
+          CLANG="$(xcrun --find clang)"
+          CLANGXX="$(xcrun --find clang++)"
+          mkdir -p "$HOME/.ccache-wrappers"
+          printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$CCACHE_BIN" "$CLANG" > "$HOME/.ccache-wrappers/clang"
+          printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$CCACHE_BIN" "$CLANGXX" > "$HOME/.ccache-wrappers/clang++"
+          chmod +x "$HOME/.ccache-wrappers/clang" "$HOME/.ccache-wrappers/clang++"
+          {
+            echo "CCACHE_DIR=$CCACHE_DIR"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_SLOPPINESS=clang_index_store,file_stat_matches,include_file_ctime,include_file_mtime,modules,pch_defines,time_macros"
+            echo "CCACHE_MAXSIZE=3G"
+            echo "CCACHE_COMPRESS=true"
+          } >> "$GITHUB_ENV"
+          ccache --version
+          ccache --show-stats
 
       - name: Cache Xcode DerivedData & SwiftPM
         uses: actions/cache@v4
@@ -183,21 +227,40 @@ jobs:
         run: |
           set -o pipefail
           VERSION="0.2.${BUILD_NUMBER}"
-          xcodebuild \
-            -workspace ios/Klio.xcworkspace \
-            -scheme Klio \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            MARKETING_VERSION="${VERSION}" \
-            CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            COMPILER_INDEX_STORE_ENABLE=NO \
-            DEBUG_INFORMATION_FORMAT=dwarf \
-            build
+          build_app() {
+            xcodebuild \
+              -workspace ios/Klio.xcworkspace \
+              -scheme Klio \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath build \
+              -quiet \
+              -showBuildTimingSummary \
+              MARKETING_VERSION="${VERSION}" \
+              CURRENT_PROJECT_VERSION="${BUILD_NUMBER}" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              COMPILER_INDEX_STORE_ENABLE=NO \
+              DEBUG_INFORMATION_FORMAT=dwarf \
+              "$@" \
+              build
+          }
+          if [ -x "$HOME/.ccache-wrappers/clang" ]; then
+            set +e
+            build_app CC="$HOME/.ccache-wrappers/clang" CXX="$HOME/.ccache-wrappers/clang++" 2>&1 | tee xcodebuild.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -ne 0 ]; then
+              echo "::warning::Build avec ccache échoué (exit $status) — nouvelle tentative sans ccache."
+              tail -n 150 xcodebuild.log || true
+              build_app
+            fi
+          else
+            build_app
+          fi
+          ccache --show-stats || true
 
       - name: Package .ipa
         id: ipa
@@ -218,6 +281,13 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "build=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify IPA version, build & KlioCore engine
+        env:
+          VERSION: ${{ steps.ipa.outputs.version }}
+          BUILD: ${{ steps.ipa.outputs.build }}
+          IPA_NAME: ${{ steps.ipa.outputs.ipa_name }}
+        run: python3 scripts/verify_ipa.py "dist/${IPA_NAME}" --version "$VERSION" --build "$BUILD"
 
       - name: Update SideStore source.json
         run: |
@@ -258,32 +328,67 @@ jobs:
           name: Klio-IPA-${{ needs.build-ipa.outputs.version }}
           path: release-assets
 
-      - name: Create GitHub Release & push source.json on main
+      - name: Publish GitHub Release & sync source.json
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.build-ipa.outputs.version }}
+          BUILD: ${{ needs.build-ipa.outputs.build }}
           IPA_NAME: ${{ needs.build-ipa.outputs.ipa_name }}
         run: |
-          REMOTE_HEAD=$(git ls-remote origin refs/heads/main | cut -f1)
-          if [ "$REMOTE_HEAD" != "$GITHUB_SHA" ]; then
-            echo "Main advanced while building; skipping publication to avoid stale source.json."
-            exit 0
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          TAG="v${VERSION}"
+          IPA_PATH="release-assets/dist/${IPA_NAME}"
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+
+          python3 scripts/verify_ipa.py "$IPA_PATH" --version "$VERSION" --build "$BUILD"
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA_PATH" release-assets/icon.png --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" "$IPA_PATH" release-assets/icon.png \
+              --repo "$REPO" \
+              --target "$GITHUB_SHA" \
+              --title "Klio $TAG" \
+              --notes "$COMMIT_MSG"
           fi
 
-          TAG="v${VERSION}"
-          COMMIT_MSG=$(git log -1 --pretty=%s)
-          gh release create "$TAG" \
-            "release-assets/dist/${IPA_NAME}" \
-            "release-assets/source.json" \
-            "release-assets/icon.png" \
-            --target "$GITHUB_SHA" \
-            --title "Klio $TAG" \
-            --notes "$COMMIT_MSG"
+          # Merge the new version into the source.json currently on main. Publishing
+          # stays safe even when another commit landed while the IPA was building.
+          for attempt in 1 2 3; do
+            if gh api "repos/${REPO}/contents/source.json" --jq '.content' | base64 -d > source.json; then
+              :
+            else
+              echo "source.json absent sur main, création d'une nouvelle source."
+              rm -f source.json
+            fi
+            python3 scripts/update_source.py \
+              --repo "$REPO" \
+              --version "$VERSION" \
+              --build "$BUILD" \
+              --ipa "$IPA_PATH" \
+              --description "$COMMIT_MSG" \
+              --min-os "16.4" \
+              --output source.json
 
-          cp release-assets/source.json source.json
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add source.json
-          git commit -m "chore(release): update SideStore source.json for ${TAG} [skip ci]"
-          git pull --rebase origin main
-          git push origin HEAD:main
+            CONTENT_SHA=$(gh api "repos/${REPO}/contents/source.json" --jq '.sha' 2>/dev/null || true)
+            CONTENT_B64=$(base64 -w0 source.json)
+            if [ -n "$CONTENT_SHA" ]; then
+              SHA_ARGS=(-f "sha=${CONTENT_SHA}")
+            else
+              SHA_ARGS=()
+            fi
+            if gh api -X PUT "repos/${REPO}/contents/source.json" \
+              -f "message=chore(release): update SideStore source.json for ${TAG} [skip ci]" \
+              -f "content=${CONTENT_B64}" \
+              -f "branch=main" \
+              "${SHA_ARGS[@]}" >/dev/null; then
+              gh release upload "$TAG" source.json --repo "$REPO" --clobber
+              echo "source.json synchronisé sur ${TAG}."
+              exit 0
+            fi
+            echo "Conflit sur source.json (tentative ${attempt}/3), nouvelle tentative…"
+            sleep 5
+          done
+          echo "::error::Impossible de synchroniser source.json après 3 tentatives."
+          exit 1

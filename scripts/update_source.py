@@ -6,24 +6,47 @@ import pathlib
 import re
 import zipfile
 
+from verify_ipa import IpaVerificationError, read_ipa_metadata
+
 DEFAULT_REPO = "Leboxis/Klio"
 BUNDLE_ID = "com.leboxis.klio"
 SOURCE_ID = "com.leboxis.klio.source"
 MAX_VERSIONS = 20
 
 
-def validate_ipa(ipa_path: pathlib.Path) -> int:
+def validate_ipa(
+    ipa_path: pathlib.Path,
+    expected_version: str | None = None,
+    expected_build: str | None = None,
+) -> int:
     if not ipa_path.is_file():
         raise FileNotFoundError(f"IPA not found: {ipa_path}")
     size = ipa_path.stat().st_size
     if size <= 0:
         raise ValueError("IPA file is empty")
-    with zipfile.ZipFile(ipa_path) as zf:
-        names = set(zf.namelist())
-        if "Payload/Klio.app/Info.plist" not in names:
-            raise ValueError("IPA missing Payload/Klio.app/Info.plist")
-        if "Payload/Klio.app/Klio" not in names:
-            raise ValueError("IPA missing Payload/Klio.app/Klio executable")
+    if expected_version is None and expected_build is None:
+        with zipfile.ZipFile(ipa_path) as zf:
+            names = set(zf.namelist())
+            if "Payload/Klio.app/Info.plist" not in names:
+                raise ValueError("IPA missing Payload/Klio.app/Info.plist")
+            if "Payload/Klio.app/Klio" not in names:
+                raise ValueError("IPA missing Payload/Klio.app/Klio executable")
+        return size
+
+    try:
+        info = read_ipa_metadata(ipa_path)
+    except IpaVerificationError as exc:
+        raise ValueError(str(exc)) from exc
+    actual_version = str(info.get("CFBundleShortVersionString", ""))
+    actual_build = str(info.get("CFBundleVersion", ""))
+    if expected_version is not None and actual_version != str(expected_version):
+        raise ValueError(
+            f"IPA version {actual_version or '(vide)'} != {expected_version} — Info.plist non stampé"
+        )
+    if expected_build is not None and actual_build != str(expected_build):
+        raise ValueError(
+            f"IPA build {actual_build or '(vide)'} != {expected_build} — Info.plist non stampé"
+        )
     return size
 
 
@@ -134,7 +157,11 @@ def main() -> int:
     args = parser.parse_args()
 
     ipa_path = pathlib.Path(args.ipa)
-    size = validate_ipa(ipa_path)
+    size = validate_ipa(
+        ipa_path,
+        expected_version=args.version,
+        expected_build=args.build or None,
+    )
     out_path = pathlib.Path(args.output)
     existing = None
     if out_path.is_file():

@@ -241,10 +241,17 @@ export const useKlioStore = create<KlioState>((set, get) => ({
     klioEngine.init(targetDrive, cleaned);
     const info = await klioEngine.getDriveInfo();
 
-    await Promise.all([
-      SecureStore.setItemAsync(KEY_TOKEN, cleaned),
-      SecureStore.setItemAsync(KEY_DRIVE_ID, String(targetDrive)),
-    ]);
+    let persisted = true;
+    try {
+      await Promise.all([
+        SecureStore.setItemAsync(KEY_TOKEN, cleaned),
+        SecureStore.setItemAsync(KEY_DRIVE_ID, String(targetDrive)),
+      ]);
+    } catch {
+      // Keychain can be unavailable (LiveContainer, unsigned installs). Keep the
+      // session usable for this launch instead of failing the whole connection.
+      persisted = false;
+    }
 
     set((prev) => ({
       driveId: targetDrive,
@@ -254,6 +261,14 @@ export const useKlioStore = create<KlioState>((set, get) => ({
     }));
 
     await get().bootstrap();
+
+    if (!persisted) {
+      get().showToast(
+        'Jeton non enregistré',
+        'Le trousseau iOS est indisponible : la connexion reste active, mais le jeton devra être ressaisi au prochain lancement.',
+        'error',
+      );
+    }
   },
 
   switchDrive: async (driveId: number) => {

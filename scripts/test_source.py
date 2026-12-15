@@ -1,10 +1,32 @@
 import pathlib
+import plistlib
 import re
 import tempfile
 import unittest
 import zipfile
 
 from update_source import update_source_payload, validate_ipa
+from verify_ipa import IpaVerificationError, verify_ipa
+
+
+def write_ipa(
+    path: pathlib.Path,
+    *,
+    version: str = "0.2.11",
+    build: str = "11",
+    binary: bytes = b"binary with KlioCoreModule symbols",
+) -> pathlib.Path:
+    info = plistlib.dumps(
+        {
+            "CFBundleIdentifier": "com.leboxis.klio",
+            "CFBundleShortVersionString": version,
+            "CFBundleVersion": build,
+        }
+    )
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("Payload/Klio.app/Info.plist", info)
+        zf.writestr("Payload/Klio.app/Klio", binary)
+    return path
 
 
 class SourceTests(unittest.TestCase):
@@ -58,6 +80,30 @@ class SourceTests(unittest.TestCase):
         root = pathlib.Path(__file__).resolve().parent.parent
         self.assertFalse((root / "Klio").exists(), "Legacy SwiftUI Klio/ directory should be removed")
         self.assertFalse((root / "project.yml").exists(), "Legacy XcodeGen project.yml should be removed")
+
+    def test_reject_unstamped_ipa_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = write_ipa(pathlib.Path(tmp) / "Klio-0.2.11.ipa", version="0.2.0", build="1")
+            with self.assertRaises(ValueError):
+                validate_ipa(ipa, expected_version="0.2.11", expected_build="11")
+            with self.assertRaises(IpaVerificationError):
+                verify_ipa(ipa, expected_version="0.2.11", expected_build="11")
+
+    def test_verify_ipa_accepts_stamped_ipa(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = write_ipa(pathlib.Path(tmp) / "Klio-0.2.11.ipa")
+            meta = verify_ipa(ipa, expected_version="0.2.11", expected_build="11")
+            self.assertEqual(meta["version"], "0.2.11")
+            self.assertEqual(meta["build"], "11")
+
+    def test_verify_ipa_rejects_missing_native_engine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = write_ipa(
+                pathlib.Path(tmp) / "Klio-0.2.11.ipa",
+                binary=b"binary without the native engine",
+            )
+            with self.assertRaises(IpaVerificationError):
+                verify_ipa(ipa, expected_version="0.2.11", expected_build="11")
 
 
 if __name__ == "__main__":
