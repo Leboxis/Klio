@@ -23,6 +23,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.11",
+          "buildVersion": "11",
+          "date": "2026-12-15T17:31:42Z",
+          "localizedDescription": "fix(ios): embed KlioCore native engine and stamp IPA version",
+          "downloadURL": "https://github.com/Leboxis/Klio/releases/download/v0.2.11/Klio-0.2.11.ipa",
+          "size": 20774056,
+          "minOSVersion": "16.4"
+        },
+        {
           "version": "0.2.9",
           "buildVersion": "9",
           "date": "2026-12-15T15:39:13Z",
@@ -75,11 +84,11 @@
           "NSFaceIDUsageDescription": "Protéger l'accès à votre kDrive avec Face ID."
         }
       },
-      "version": "0.2.9",
-      "versionDate": "2026-12-15T15:39:13Z",
-      "versionDescription": "feat(ota): configure EAS Update (expo-updates) and 20s Linux OTA workflow",
-      "downloadURL": "https://github.com/Leboxis/Klio/releases/download/v0.2.9/Klio-0.2.9.ipa",
-      "size": 16422693
+      "version": "0.2.11",
+      "versionDate": "2026-12-15T17:31:42Z",
+      "versionDescription": "fix(ios): embed KlioCore native engine and stamp IPA version",
+      "downloadURL": "https://github.com/Leboxis/Klio/releases/download/v0.2.11/Klio-0.2.11.ipa",
+      "size": 20774056
     }
   ],
   "news": []
