@@ -165,9 +165,9 @@ jobs:
             npx expo prebuild --platform ios --no-install
           else
             npx expo prebuild --platform ios --clean --no-install
-            cd ios && pod install
+            (cd ios && pod install)
           fi
-          grep -q "KlioCore" Podfile.lock || { echo "ERROR: KlioCore pod missing from ios/Podfile.lock"; exit 1; }
+          grep -q "KlioCore" ios/Podfile.lock || { echo "ERROR: KlioCore pod missing from ios/Podfile.lock"; exit 1; }
 
       - name: Restore ccache
         uses: actions/cache@v4
