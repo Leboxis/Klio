@@ -21,14 +21,29 @@
       "tintColor": "#389BFF",
       "category": "utilities",
       "screenshots": [],
-      "versions": [],
+      "versions": [
+        {
+          "version": "0.1.2",
+          "buildVersion": "2",
+          "date": "2026-12-15T11:55:42Z",
+          "localizedDescription": "fix: pass Bindable<KlioStore> in SettingsTabView",
+          "downloadURL": "https://github.com/Leboxis/Klio/releases/download/v0.1.2/Klio-0.1.2.ipa",
+          "size": 5308403,
+          "minOSVersion": "27.0"
+        }
+      ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {
           "NSPhotoLibraryAddUsageDescription": "Enregistrer des photos et vidéos depuis kDrive.",
           "NSFaceIDUsageDescription": "Protéger l'accès à votre kDrive avec Face ID."
         }
-      }
+      },
+      "version": "0.1.2",
+      "versionDate": "2026-12-15T11:55:42Z",
+      "versionDescription": "fix: pass Bindable<KlioStore> in SettingsTabView",
+      "downloadURL": "https://github.com/Leboxis/Klio/releases/download/v0.1.2/Klio-0.1.2.ipa",
+      "size": 5308403
     }
   ],
   "news": []
