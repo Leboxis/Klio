@@ -12,15 +12,14 @@ struct SettingsTabView: View {
     private let sourceURLString = "https://raw.githubusercontent.com/Leboxis/Klio/main/source.json"
 
     var body: some View {
-        @Bindable var bindStore = store
         NavigationStack {
             List {
                 accountSection
                 storageSection
-                gridQualitySection(bindStore: bindStore)
+                gridQualitySection(bindStore: Bindable(store))
                 cacheSection
                 adminSection
-                securitySection(bindStore: bindStore)
+                securitySection(bindStore: Bindable(store))
                 sidestoreSection
             }
             .canvasBackground()
