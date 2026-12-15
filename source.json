@@ -23,6 +23,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.8",
+          "buildVersion": "8",
+          "date": "2026-12-15T15:18:14Z",
+          "localizedDescription": "ci: use macos-latest runner pool with automatic newest Xcode selection",
+          "downloadURL": "https://github.com/Leboxis/Klio/releases/download/v0.2.8/Klio-0.2.8.ipa",
+          "size": 15726489,
+          "minOSVersion": "16.4"
+        },
+        {
           "version": "0.2.5",
           "buildVersion": "5",
           "date": "2026-12-15T14:01:46Z",
@@ -57,11 +66,11 @@
           "NSFaceIDUsageDescription": "Protéger l'accès à votre kDrive avec Face ID."
         }
       },
-      "version": "0.2.5",
-      "versionDate": "2026-12-15T14:01:46Z",
-      "versionDescription": "fix(startup): prevent black screen on launch and optimize iOS CI caching",
-      "downloadURL": "https://github.com/Leboxis/Klio/releases/download/v0.2.5/Klio-0.2.5.ipa",
-      "size": 20869919
+      "version": "0.2.8",
+      "versionDate": "2026-12-15T15:18:14Z",
+      "versionDescription": "ci: use macos-latest runner pool with automatic newest Xcode selection",
+      "downloadURL": "https://github.com/Leboxis/Klio/releases/download/v0.2.8/Klio-0.2.8.ipa",
+      "size": 15726489
     }
   ],
   "news": []
