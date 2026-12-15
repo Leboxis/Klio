@@ -1,0 +1,63 @@
+name: Publish OTA UI Update (EAS Update)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'src/**'
+      - 'components/**'
+      - 'global.css'
+      - 'swipeui-theme.css'
+      - 'metro.config.js'
+  workflow_dispatch:
+
+concurrency:
+  group: klio-ota-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ota-update:
+    name: Publish JS/UI OTA Update (Linux, ~20s)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check EAS secrets
+        id: check
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ] || [ -z "$EXPO_PROJECT_ID" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Ajoutez EXPO_TOKEN et EXPO_PROJECT_ID dans GitHub Settings → Secrets and variables → Actions pour activer les mises à jour OTA en 20s."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies & typecheck
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+
+      - name: Publish EAS Update to channel production
+        if: steps.check.outputs.ready == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
+        run: |
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          npx --yes eas-cli update \
+            --channel production \
+            --platform ios \
+            --message "$COMMIT_MSG" \
+            --non-interactive

@@ -4,9 +4,17 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - 'source.json'
-      - 'README.md'
+    paths:
+      - 'klio-core/**'
+      - 'modules/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'app.json'
+      - 'app.config.js'
+      - 'eas.json'
+      - 'assets/**'
+      - 'scripts/**'
+      - '.github/workflows/release.yml'
   pull_request:
     branches:
       - main
@@ -141,6 +149,7 @@ jobs:
         env:
           RCT_USE_RN_DEP: "1"
           RCT_USE_PREBUILT_RNCORE: "1"
+          EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
         run: |
           if [ "${{ steps.pods-cache.outputs.cache-hit }}" = "true" ] && [ -d "ios/Pods" ]; then
             echo "Restored cached ios/Pods — running Expo prebuild without wiping Pods"
@@ -159,9 +168,9 @@ jobs:
             build/Build/Products/Release-iphoneos
             build/SourcePackages
             ~/Library/Caches/org.swift.swiftpm
-          key: klio-xcode-v1-${{ hashFiles('package-lock.json', 'app.json', 'modules/klio-core/ios/KlioCore.podspec', 'modules/klio-core/ios/KlioCoreModule.swift') }}-${{ github.sha }}
+          key: klio-xcode-v1-${{ hashFiles('package-lock.json', 'app.json', 'app.config.js', 'modules/klio-core/ios/KlioCore.podspec', 'modules/klio-core/ios/KlioCoreModule.swift') }}-${{ github.sha }}
           restore-keys: |
-            klio-xcode-v1-${{ hashFiles('package-lock.json', 'app.json', 'modules/klio-core/ios/KlioCore.podspec', 'modules/klio-core/ios/KlioCoreModule.swift') }}-
+            klio-xcode-v1-${{ hashFiles('package-lock.json', 'app.json', 'app.config.js', 'modules/klio-core/ios/KlioCore.podspec', 'modules/klio-core/ios/KlioCoreModule.swift') }}-
             klio-xcode-v1-
 
       - name: Build unsigned Release .app
@@ -169,6 +178,7 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
           RCT_USE_RN_DEP: "1"
           RCT_USE_PREBUILT_RNCORE: "1"
+          EXPO_PROJECT_ID: ${{ secrets.EXPO_PROJECT_ID }}
         run: |
           set -o pipefail
           VERSION="0.2.${BUILD_NUMBER}"

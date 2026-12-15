@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import * as Updates from 'expo-updates';
 import {
   Activity,
   Database,
   HardDrive,
   KeyRound,
   LogOut,
+  RefreshCw,
   RotateCcw,
   Shield,
   Sparkles,
@@ -397,7 +399,34 @@ export default function SettingsScreen() {
         />
 
         {/* Account Actions & SideStore */}
-        <ListSection title="Compte & SideStore">
+        <ListSection title="Compte, OTA & SideStore">
+          <ListRow
+            title="Mise à jour UI (EAS Update)"
+            subtitle={
+              Updates.isEnabled
+                ? `Canal actif · runtime ${Updates.runtimeVersion || '0.2.0'}`
+                : 'Ajoutez EXPO_PROJECT_ID pour activer les OTA'
+            }
+            leading={<RefreshCw size={19} color={colors.accent} />}
+            onPress={async () => {
+              if (!Updates.isEnabled) {
+                showToast('EAS Update non activé', 'Ajoutez EXPO_PROJECT_ID et EXPO_TOKEN dans GitHub Secrets.', 'info');
+                return;
+              }
+              try {
+                const res = await Updates.checkForUpdateAsync();
+                if (!res.isAvailable) {
+                  showToast('Klio est à jour', 'Aucune mise à jour UI disponible.', 'success');
+                  return;
+                }
+                showToast('Mise à jour détectée', 'Téléchargement en cours…', 'info');
+                await Updates.fetchUpdateAsync();
+                await Updates.reloadAsync();
+              } catch (err) {
+                showError('Mise à jour OTA impossible', err);
+              }
+            }}
+          />
           <ListRow
             title="Mettre à jour le jeton API"
             subtitle="Modifier le Bearer token ou l'ID du Drive"
