@@ -1,190 +1,113 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, View, useColorScheme, type LayoutChangeEvent } from 'react-native';
-import { useClock } from '@shopify/react-native-skia';
-import {
+import React, { useEffect, useState, type ReactNode } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import Animated, {
   Easing,
-  runOnJS,
+  useAnimatedStyle,
   useSharedValue,
+  withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { beamSpec, sizePreset, themePreset } from './spec';
-import { RotateBeam } from './RotateBeam';
-import { LineBeam } from './LineBeam';
-import { PulseBeam } from './PulseBeam';
-import type { BorderBeamProps } from './types';
-import { resolveTuning } from './tuning';
+export type BorderBeamSize = 'sm' | 'md' | 'line' | 'pulse-outside' | 'pulse-inner';
+export type BorderBeamTheme = 'dark' | 'light' | 'auto';
+export type BorderBeamColorVariant = 'colorful' | 'mono' | 'ocean' | 'sunset';
 
-// CSS `ease` timing curve (web fade-in/out parity).
-const CSS_EASE = Easing.bezier(0.25, 0.1, 0.25, 1);
+export interface BorderBeamProps {
+  children: ReactNode;
+  size?: BorderBeamSize;
+  colorVariant?: BorderBeamColorVariant;
+  theme?: BorderBeamTheme;
+  duration?: number;
+  active?: boolean;
+  borderRadius?: number;
+  strength?: number;
+  style?: StyleProp<ViewStyle>;
+}
 
-/**
- * BorderBeam — animated border beam effect for React Native (Skia).
- *
- * ```tsx
- * <BorderBeam size="md" colorVariant="ocean" borderRadius={16}>
- *   <Card />
- * </BorderBeam>
- * ```
- */
+const PALETTES: Record<BorderBeamColorVariant, [string, string, string]> = {
+  ocean: ['#389BFF', '#00D4FF', '#6366F1'],
+  colorful: ['#389BFF', '#A855F7', '#EC4899'],
+  sunset: ['#F59E0B', '#F97316', '#EC4899'],
+  mono: ['#94A3B8', '#E2E8F0', '#64748B'],
+};
+
 export function BorderBeam({
   children,
-  size = 'md',
-  colorVariant = 'colorful',
-  theme = 'dark',
-  staticColors = false,
-  duration,
+  size = 'line',
+  colorVariant = 'ocean',
+  duration = 2.6,
   active = true,
-  borderRadius,
-  brightness,
-  saturation,
-  hueRange = 30,
-  strength = 1,
-  tuning,
+  borderRadius = 16,
+  strength = 0.85,
   style,
-  onActivate,
-  onDeactivate,
 }: BorderBeamProps) {
-  const systemScheme = useColorScheme();
-  const resolvedTheme: 'dark' | 'light' =
-    theme === 'auto' ? (systemScheme === 'light' ? 'light' : 'dark') : theme;
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const pulse = useSharedValue(0.35);
 
-  const [layout, setLayout] = useState({ width: 0, height: 0 });
-  const [mounted, setMounted] = useState(active);
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const fade = useSharedValue(0);
-  const clock = useClock();
-  const prevActive = useRef<boolean | null>(null);
-
-  // Web parity: only the pulse family honors prefers-reduced-motion.
   useEffect(() => {
-    let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled().then(v => {
-      if (alive) setReduceMotion(v);
-    });
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {
-      alive = false;
-      sub.remove();
-    };
-  }, []);
-
-  const handleLayout = useCallback((e: LayoutChangeEvent) => {
-    const { width, height } = e.nativeEvent.layout;
-    setLayout(prev => (prev.width === width && prev.height === height ? prev : { width, height }));
-  }, []);
-
-  // Fade in/out with completion callbacks (web: 0.6 s in / 0.5 s out, ease).
-  useEffect(() => {
-    if (prevActive.current === active) return;
-    prevActive.current = active;
-
-    if (active) {
-      setMounted(true);
-      fade.value = withTiming(
-        1,
-        { duration: beamSpec.defaults.fadeInSeconds * 1000, easing: CSS_EASE },
-        finished => {
-          'worklet';
-          if (finished && onActivate) runOnJS(onActivate)();
-        }
-      );
-    } else {
-      const unmount = () => {
-        setMounted(false);
-        onDeactivate?.();
-      };
-      fade.value = withTiming(
-        0,
-        { duration: beamSpec.defaults.fadeOutSeconds * 1000, easing: CSS_EASE },
-        finished => {
-          'worklet';
-          if (finished) runOnJS(unmount)();
-        }
-      );
+    if (!active) {
+      pulse.value = withTiming(0, { duration: 240 });
+      return;
     }
-  }, [active, fade, onActivate, onDeactivate]);
+    const halfMs = Math.max(600, Math.round((duration * 1000) / 2));
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.32, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      false,
+    );
+  }, [active, duration, pulse]);
 
-  const preset = sizePreset(size);
-  const colors = themePreset(size, resolvedTheme);
-  const isPulse = size === 'pulse-inner' || size === 'pulse-outside';
-  const finalRadius = borderRadius ?? preset.borderRadius;
-  const finalDuration =
-    duration ??
-    (size === 'line'
-      ? beamSpec.defaults.duration.line
-      : isPulse
-        ? beamSpec.defaults.duration.pulse
-        : beamSpec.defaults.duration.rotate);
-  const finalBrightness = brightness ?? colors.brightness ?? beamSpec.defaults.brightnessFallback;
-  const finalSaturation = saturation ?? colors.saturation;
-  const finalStatic = colorVariant === 'mono' ? true : staticColors;
-  const clampedStrength = Math.max(0, Math.min(1, strength));
-  const resolvedTuning = useMemo(() => resolveTuning(tuning), [tuning]);
-  // The line family caps the hue range at 13° (web parity).
-  const finalHueRange = size === 'line' ? Math.min(hueRange, beamSpec.defaults.lineHueRangeCap) : hueRange;
+  const animatedOverlayStyle = useAnimatedStyle(() => ({
+    opacity: pulse.value * strength,
+  }));
 
-  const hasSize = layout.width > 0 && layout.height > 0;
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    setBox((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+  };
+
+  const [c1, c2, c3] = PALETTES[colorVariant] ?? PALETTES.ocean;
+  const strokeWidth = size === 'pulse-outside' ? 1.8 : 1.5;
 
   return (
-    <View style={style} onLayout={handleLayout}>
+    <View onLayout={onLayout} style={[{ position: 'relative' }, style]}>
       {children}
-      {mounted && hasSize && (size === 'sm' || size === 'md') && (
-        <RotateBeam
-          size={size}
-          variant={colorVariant}
-          theme={resolvedTheme}
-          staticColors={finalStatic}
-          duration={finalDuration}
-          borderRadius={finalRadius}
-          brightness={finalBrightness}
-          saturation={finalSaturation}
-          hueRange={finalHueRange}
-          strength={clampedStrength}
-          width={layout.width}
-          height={layout.height}
-          clock={clock}
-          fade={fade}
-        />
-      )}
-      {mounted && hasSize && size === 'line' && (
-        <LineBeam
-          variant={colorVariant}
-          theme={resolvedTheme}
-          staticColors={finalStatic}
-          duration={finalDuration}
-          borderRadius={finalRadius}
-          brightness={finalBrightness}
-          saturation={finalSaturation}
-          hueRange={finalHueRange}
-          strength={clampedStrength}
-          width={layout.width}
-          height={layout.height}
-          clock={clock}
-          fade={fade}
-        />
-      )}
-      {mounted && hasSize && isPulse && (
-        <PulseBeam
-          size={size as 'pulse-inner' | 'pulse-outside'}
-          variant={colorVariant}
-          theme={resolvedTheme}
-          staticColors={finalStatic}
-          duration={finalDuration}
-          borderRadius={finalRadius}
-          brightness={finalBrightness}
-          saturation={finalSaturation}
-          strength={clampedStrength}
-          width={layout.width}
-          height={layout.height}
-          clock={clock}
-          fade={fade}
-          reduceMotion={reduceMotion}
-          tuning={resolvedTuning}
-        />
+      {active && box.width > 0 && box.height > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            { borderRadius, overflow: 'hidden' },
+            animatedOverlayStyle,
+          ]}
+        >
+          <Svg width={box.width} height={box.height}>
+            <Defs>
+              <LinearGradient id="klioBeamGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <Stop offset="0%" stopColor={c1} stopOpacity="0.95" />
+                <Stop offset="50%" stopColor={c2} stopOpacity="0.85" />
+                <Stop offset="100%" stopColor={c3} stopOpacity="0.95" />
+              </LinearGradient>
+            </Defs>
+            <Rect
+              x={strokeWidth / 2}
+              y={strokeWidth / 2}
+              width={Math.max(1, box.width - strokeWidth)}
+              height={Math.max(1, box.height - strokeWidth)}
+              rx={borderRadius}
+              ry={borderRadius}
+              fill="none"
+              stroke="url(#klioBeamGrad)"
+              strokeWidth={strokeWidth}
+            />
+          </Svg>
+        </Animated.View>
       )}
     </View>
   );
 }
-
-export default BorderBeam;

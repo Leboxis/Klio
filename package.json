@@ -14,7 +14,6 @@
     "@expo/ui": "~58.1.2",
     "@gorhom/bottom-sheet": "^5.2.14",
     "@shopify/flash-list": "~2.3.2",
-    "@shopify/react-native-skia": "2.14.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "expo": "~58.1.3",
