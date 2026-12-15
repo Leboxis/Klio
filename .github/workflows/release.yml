@@ -54,10 +54,13 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
   build-ipa:
-    name: Build React Native iOS IPA & Update SideStore source.json
-    needs: [verify-core]
+    name: Build React Native iOS IPA (Cached)
     runs-on: xcode-27
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.ipa.outputs.version }}
+      build: ${{ steps.ipa.outputs.build }}
+      ipa_name: ${{ steps.ipa.outputs.ipa_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,35 +74,81 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
-      - name: Inspect Xcode toolchain
-        run: |
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+      - name: Generate app icon
+        run: python3 scripts/make_icon.py
 
-      - name: Setup Rust iOS target
+      - name: Cache Rust XCFramework & UniFFI bindings
+        id: rust-xcf-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            modules/klio-core/ios/Vendor/KlioCoreFFI.xcframework
+            modules/klio-core/ios/Generated/klio_core.swift
+          key: klio-rust-xcf-v1-${{ hashFiles('klio-core/Cargo.toml', 'klio-core/Cargo.lock', 'klio-core/src/**', 'scripts/build_rust_ios.sh') }}
+
+      - name: Setup Rust iOS target (on XCFramework cache miss)
+        if: steps.rust-xcf-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
 
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache Cargo crates (on XCFramework cache miss)
+        if: steps.rust-xcf-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: klio-core
           key: klio-ios-core
 
-      - name: Generate icon & build Rust XCFramework
+      - name: Build Rust XCFramework (on cache miss)
+        if: steps.rust-xcf-cache.outputs.cache-hit != 'true'
         run: |
-          python3 scripts/make_icon.py
           chmod +x scripts/build_rust_ios.sh
           bash scripts/build_rust_ios.sh
 
+      - name: Cache CocoaPods & ios/Pods
+        id: pods-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ios/Pods
+            ios/Podfile.lock
+          key: klio-pods-v1-${{ hashFiles('package-lock.json', 'app.json', 'modules/klio-core/ios/KlioCore.podspec') }}
+          restore-keys: |
+            klio-pods-v1-
+
       - name: Expo prebuild & CocoaPods install
+        env:
+          RCT_USE_RN_DEP: "1"
+          RCT_USE_PREBUILT_RNCORE: "1"
         run: |
-          npx expo prebuild --platform ios --clean --no-install
-          cd ios && pod install --repo-update
+          if [ "${{ steps.pods-cache.outputs.cache-hit }}" = "true" ] && [ -d "ios/Pods" ]; then
+            echo "Restored cached ios/Pods — running Expo prebuild without wiping Pods"
+            npx expo prebuild --platform ios --no-install
+            cd ios && pod install --no-repo-update
+          else
+            npx expo prebuild --platform ios --clean --no-install
+            cd ios && pod install
+          fi
+
+      - name: Cache Xcode DerivedData & SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/Build/Intermediates.noindex
+            build/Build/Products/Release-iphoneos
+            build/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: klio-xcode-v1-${{ hashFiles('package-lock.json', 'app.json', 'modules/klio-core/ios/KlioCore.podspec', 'modules/klio-core/ios/KlioCoreModule.swift') }}-${{ github.sha }}
+          restore-keys: |
+            klio-xcode-v1-${{ hashFiles('package-lock.json', 'app.json', 'modules/klio-core/ios/KlioCore.podspec', 'modules/klio-core/ios/KlioCoreModule.swift') }}-
+            klio-xcode-v1-
 
       - name: Build unsigned Release .app
         env:
           BUILD_NUMBER: ${{ github.run_number }}
+          RCT_USE_RN_DEP: "1"
+          RCT_USE_PREBUILT_RNCORE: "1"
         run: |
           set -o pipefail
           VERSION="0.2.${BUILD_NUMBER}"
@@ -115,6 +164,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
             build
 
       - name: Package .ipa
@@ -157,10 +208,28 @@ jobs:
             source.json
             icon.png
 
+  publish-release:
+    name: Publish GitHub Release & SideStore source.json
+    needs: [verify-core, build-ipa]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download built IPA & source.json
+        uses: actions/download-artifact@v4
+        with:
+          name: Klio-IPA-${{ needs.build-ipa.outputs.version }}
+          path: release-assets
+
       - name: Create GitHub Release & push source.json on main
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build-ipa.outputs.version }}
+          IPA_NAME: ${{ needs.build-ipa.outputs.ipa_name }}
         run: |
           REMOTE_HEAD=$(git ls-remote origin refs/heads/main | cut -f1)
           if [ "$REMOTE_HEAD" != "$GITHUB_SHA" ]; then
@@ -168,16 +237,17 @@ jobs:
             exit 0
           fi
 
-          TAG="v${{ steps.ipa.outputs.version }}"
+          TAG="v${VERSION}"
           COMMIT_MSG=$(git log -1 --pretty=%s)
           gh release create "$TAG" \
-            "dist/${{ steps.ipa.outputs.ipa_name }}" \
-            "source.json" \
-            "icon.png" \
+            "release-assets/dist/${IPA_NAME}" \
+            "release-assets/source.json" \
+            "release-assets/icon.png" \
             --target "$GITHUB_SHA" \
             --title "Klio $TAG" \
             --notes "$COMMIT_MSG"
 
+          cp release-assets/source.json source.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add source.json

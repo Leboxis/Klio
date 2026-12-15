@@ -17,6 +17,7 @@ import { Alert } from '@/components/swipeui/ui/alert';
 import { Button } from '@/components/swipeui/ui/button';
 import { PasswordField } from '@/components/swipeui/ui/password-field';
 import { TextField } from '@/components/swipeui/ui/text-field';
+import { FxErrorBoundary } from '@/src/components/SafeFx';
 import { friendlyErrorMessage } from '@/src/core/format';
 import { useKlioStore } from '@/src/store/klioStore';
 import { useKlioColors } from '@/src/theme/colors';
@@ -98,9 +99,11 @@ export function OnboardingScreen({ onComplete, isModal = false }: OnboardingScre
               >
                 <Cloud size={28} color="#389BFF" strokeWidth={2} />
               </View>
-              <MetalBadge preset="chromatic" theme={colors.isDark ? 'dark' : 'light'} scale={1.0}>
-                120 Hz
-              </MetalBadge>
+              <FxErrorBoundary>
+                <MetalBadge preset="chromatic" theme={colors.isDark ? 'dark' : 'light'} scale={1.0}>
+                  120 Hz
+                </MetalBadge>
+              </FxErrorBoundary>
             </View>
 
             <View style={{ gap: 6 }}>

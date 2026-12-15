@@ -1,6 +1,6 @@
 import '../global.css';
 import React, { useEffect } from 'react';
-import { ActivityIndicator, AppState, View } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Slot } from 'expo-router';
@@ -11,6 +11,7 @@ import { SheetProvider } from '@/components/swipeui/sheet/sheet';
 import { BiometricLockScreen } from '@/src/components/BiometricLockScreen';
 import { GlobalOverlays } from '@/src/components/GlobalOverlays';
 import { OnboardingScreen } from '@/src/components/OnboardingScreen';
+import { RootErrorBoundary } from '@/src/components/SafeFx';
 import { useKlioStore } from '@/src/store/klioStore';
 import { useKlioColors } from '@/src/theme/colors';
 
@@ -43,31 +44,44 @@ function KlioRootShell() {
     return () => sub.remove();
   }, [lockIfEnabled]);
 
-  if (!isHydrated) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: colors.bg,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <ActivityIndicator color={colors.accent} />
-      </View>
-    );
-  }
+  const showTabs = isHydrated && hasToken && (!isAppLockEnabled || isUnlocked);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style={colors.isDark ? 'light' : 'dark'} />
-      {!hasToken ? (
-        <OnboardingScreen />
-      ) : isAppLockEnabled && !isUnlocked ? (
-        <BiometricLockScreen />
-      ) : (
+
+      {/* Always mount Expo Router Slot so splash screen hides reliably on frame 1 */}
+      <View style={{ flex: 1, opacity: showTabs ? 1 : 0 }} pointerEvents={showTabs ? 'auto' : 'none'}>
         <Slot />
+      </View>
+
+      {!isHydrated && (
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundColor: colors.bg,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          ]}
+        >
+          <ActivityIndicator color={colors.accent} />
+        </View>
       )}
+
+      {isHydrated && !hasToken && (
+        <View style={StyleSheet.absoluteFill}>
+          <OnboardingScreen />
+        </View>
+      )}
+
+      {isHydrated && hasToken && isAppLockEnabled && !isUnlocked && (
+        <View style={StyleSheet.absoluteFill}>
+          <BiometricLockScreen />
+        </View>
+      )}
+
       <GlobalOverlays />
     </View>
   );
@@ -75,16 +89,18 @@ function KlioRootShell() {
 
 export default function RootLayout() {
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <ThemeProvider preset="cupertino" scheme="system">
-          <OverlayProvider>
-            <SheetProvider>
-              <KlioRootShell />
-            </SheetProvider>
-          </OverlayProvider>
-        </ThemeProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <RootErrorBoundary>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <SafeAreaProvider>
+          <ThemeProvider basePreset="cupertino" preset="cupertino" scheme="system">
+            <OverlayProvider>
+              <SheetProvider>
+                <KlioRootShell />
+              </SheetProvider>
+            </OverlayProvider>
+          </ThemeProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </RootErrorBoundary>
   );
 }

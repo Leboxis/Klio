@@ -117,10 +117,9 @@ export function resolveThemeName(
   basePreset: string,
 ): NativeTheme {
   const name = preset === basePreset ? scheme : `${preset}-${scheme}`;
-  if (!new Set<string>(Uniwind.themes).has(name))
-    throw new Error(
-      `Theme "${name}" is not registered. Run npx @swipeui/cli theme add ${preset} and restart Metro with --clear.`,
-    );
+  if (!new Set<string>(Uniwind.themes).has(name)) {
+    return scheme as NativeTheme;
+  }
   return name as NativeTheme;
 }
 
